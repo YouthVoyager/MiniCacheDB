@@ -58,16 +58,19 @@
 - [x] CMake 工程初始化
 - [x] `C++17` 编译选项配置
 - [x] `Clang + Ninja` 构建预设
-- [x] 最小可执行程序跑通
+- [x] TOML 配置加载与 CLI 覆盖
+- [x] 统一日志初始化与封装
+- [x] Phase 0 启动脚手架跑通
+- [x] 基础 CTest 冒烟测试
 - [ ] TCP Server 框架
 - [ ] 事件循环与连接管理
 - [ ] 协议解析
 - [ ] 命令执行器
 - [ ] 存储引擎
 - [ ] 持久化与恢复
-- [ ] 测试与压测
+- [ ] 压测体系与性能报告
 
-现在程序运行后还只会输出启动日志。接下来我会优先补齐网络层和命令处理这条主链路。
+现在程序已经具备完整的启动链路：`CLI 解析 -> 配置加载 -> 配置校验 -> 日志初始化 -> App 启动`。下一步会优先补齐 TCP Server、事件循环和命令处理主链路。
 
 ## 核心关注点
 
@@ -147,20 +150,26 @@
 
 ## 目录规划
 
-目前仓库还比较小，后面我会把目录逐步整理成下面这样：
+当前仓库已经整理成适合继续迭代的基础结构，后面会在这个骨架上继续往网络层和存储层扩展：
 
 ```text
 MiniCacheDB/
 ├── CMakeLists.txt
 ├── CMakePresets.json
 ├── README.md
+├── conf/
+│   └── minicachedb.toml
+├── include/
+│   └── minicachedb/
 ├── src/
+│   ├── app/
+│   ├── common/
+│   ├── config/
 │   ├── main.cpp
-│   ├── net/
 │   ├── server/
+│   ├── net/
 │   ├── protocol/
-│   ├── storage/
-│   └── common/
+│   └── storage/
 ├── tests/
 ├── bench/
 └── docs/
@@ -174,7 +183,7 @@ MiniCacheDB/
 - Generator: `Ninja`
 - Standard: `C++17`
 
-仓库里已经配好了 `debug-clang` 预设，我自己开发时也会优先用这套配置。
+仓库里已经配好了 `debug-clang` 和 `asan-clang` 两套预设，日常开发我会优先用 `debug-clang`，排查内存问题时切到 `asan-clang`。
 
 ## 构建与运行
 
@@ -187,8 +196,60 @@ cmake --build --preset build-debug-clang
 当前版本运行后的输出：
 
 ```text
-MiniCacheDB server starting...
-Hello from WSL + clang + CMake!
+[2026-03-20 23:29:46.312] [info] MiniCacheDB 0.1.0 starting up
+[2026-03-20 23:29:46.312] [info] effective configuration: server=127.0.0.1:6380, log_level=info, log_console=true, log_file=<disabled>, data_dir=var
+[2026-03-20 23:29:46.312] [info] server bootstrap placeholder prepared for 127.0.0.1:6380
+[2026-03-20 23:29:46.312] [info] bootstrap ready
+```
+
+如果你想顺手验证 Sanitizer 版本：
+
+```bash
+cmake --preset asan-clang
+cmake --build --preset build-asan-clang
+ctest --test-dir build/asan-clang --output-on-failure
+```
+
+## 配置说明
+
+当前版本使用 `TOML` 配置文件，默认会尝试读取 `./conf/minicachedb.toml`。如果文件不存在且你没有显式传 `--config`，程序会回退到内建默认值；如果显式指定了 `--config` 但文件缺失或格式错误，则启动失败。
+
+示例配置如下：
+
+```toml
+[server]
+bind_host = "127.0.0.1"
+port = 6380
+
+[logging]
+level = "info"
+console = true
+file = ""
+
+[storage]
+data_dir = "var"
+```
+
+目前支持的字段只有：
+
+- `server.bind_host`
+- `server.port`
+- `logging.level`
+- `logging.console`
+- `logging.file`
+- `storage.data_dir`
+
+命令行参数支持对关键配置做覆盖：
+
+```bash
+./build/debug-clang/minicachedb --config ./conf/minicachedb.toml --port 6390
+./build/debug-clang/minicachedb --bind 0.0.0.0 --log-level debug --data-dir ./tmp/data
+```
+
+覆盖优先级固定为：
+
+```text
+内建默认值 < 配置文件 < CLI 参数
 ```
 
 ## 为什么这个项目适合校招

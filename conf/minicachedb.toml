@@ -1,0 +1,11 @@
+[server]
+bind_host = "127.0.0.1"
+port = 6380
+
+[logging]
+level = "info"
+console = true
+file = ""
+
+[storage]
+data_dir = "var"
